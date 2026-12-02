@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -252,6 +253,67 @@ func (s *WebhookServer) chatBlocked(chatID int64) bool {
 	}
 	s.blockedChats.CompareAndDelete(chatID, value)
 	return false
+}
+
+func (s *WebhookServer) ClearBlockedChat(chatID int64) {
+	s.blockedChats.Delete(chatID)
+}
+
+func (s *WebhookServer) HandleChatMember(c *gotdbot.Client, update *gotdbot.UpdateChatMember) error {
+	if update == nil || update.ChatId == 0 {
+		return nil
+	}
+	memberID := int64(0)
+	if update.NewChatMember != nil {
+		switch member := update.NewChatMember.MemberId.(type) {
+		case *gotdbot.MessageSenderUser:
+			if member != nil {
+				memberID = member.UserId
+			}
+		case gotdbot.MessageSenderUser:
+			memberID = member.UserId
+		}
+	}
+	if s.AdminCache != nil {
+		if memberID == 0 || update.NewChatMember == nil || update.NewChatMember.Status == nil {
+			s.AdminCache.Delete(update.ChatId)
+		} else {
+			isAdmin := false
+			switch update.NewChatMember.Status.(type) {
+			case *gotdbot.ChatMemberStatusAdministrator, *gotdbot.ChatMemberStatusCreator:
+				isAdmin = true
+			case *gotdbot.ChatMemberStatusMember, *gotdbot.ChatMemberStatusLeft, *gotdbot.ChatMemberStatusBanned, *gotdbot.ChatMemberStatusRestricted:
+			default:
+				s.AdminCache.Delete(update.ChatId)
+				return nil
+			}
+			s.AdminCache.UpdateIfPresent(update.ChatId, func(admins []int64) []int64 {
+				if isAdmin {
+					if !slices.Contains(admins, memberID) {
+						return append(slices.Clone(admins), memberID)
+					}
+					return admins
+				}
+				return slices.DeleteFunc(slices.Clone(admins), func(id int64) bool { return id == memberID })
+			})
+		}
+	}
+	if c == nil || c.Me() == nil || update.NewChatMember == nil || memberID != c.Me().Id || update.NewChatMember.Status == nil {
+		return nil
+	}
+	switch status := update.NewChatMember.Status.(type) {
+	case *gotdbot.ChatMemberStatusLeft, *gotdbot.ChatMemberStatusBanned:
+		s.blockedChats.Store(update.ChatId, time.Now().Add(time.Hour))
+	case *gotdbot.ChatMemberStatusMember, *gotdbot.ChatMemberStatusAdministrator, *gotdbot.ChatMemberStatusCreator:
+		s.ClearBlockedChat(update.ChatId)
+	case *gotdbot.ChatMemberStatusRestricted:
+		if status.IsMember {
+			s.ClearBlockedChat(update.ChatId)
+		} else {
+			s.blockedChats.Store(update.ChatId, time.Now().Add(time.Hour))
+		}
+	}
+	return nil
 }
 
 func userBlocked(err error) bool {

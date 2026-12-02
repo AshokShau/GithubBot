@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -9,27 +10,36 @@ import (
 	"github.com/AshokShau/gotdbot"
 )
 
-func IsAdmin(b *gotdbot.Client, chatID int64, userID int64, adminCache *cache.Cache[int64, []int64]) bool {
-	if admins, ok := adminCache.Get(chatID); ok {
-		return slices.Contains(admins, userID)
-	}
+const AdminCacheTTL = 30 * time.Minute
 
-	admins, err := b.GetChatAdministrators(chatID)
+func LoadChatAdministratorIDs(b *gotdbot.Client, chatID int64) ([]int64, error) {
+	admins, err := b.SearchChatMembers(chatID, 100, "", &gotdbot.SearchChatMembersOpts{
+		Filter: &gotdbot.ChatMembersFilterAdministrators{},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if admins == nil {
+		return nil, fmt.Errorf("missing administrator list for chat %d", chatID)
+	}
+	ids := make([]int64, 0, len(admins.Members))
+	for _, admin := range admins.Members {
+		user, ok := admin.MemberId.(*gotdbot.MessageSenderUser)
+		if !ok || user == nil || user.UserId == 0 {
+			return nil, fmt.Errorf("invalid administrator entry for chat %d", chatID)
+		}
+		ids = append(ids, user.UserId)
+	}
+	return ids, nil
+}
+
+func IsAdmin(b *gotdbot.Client, chatID int64, userID int64, adminCache *cache.Cache[int64, []int64]) bool {
+	adminIDs, err := adminCache.GetOrLoad(chatID, AdminCacheTTL, func() ([]int64, error) {
+		return LoadChatAdministratorIDs(b, chatID)
+	})
 	if err != nil {
 		b.Logger.Warnf("Read Telegram administrators: %s", ErrorDetails(err))
 		return false
 	}
-
-	var adminIDs []int64
-	isAdmin := false
-	for _, admin := range admins.Administrators {
-		id := admin.UserId
-		adminIDs = append(adminIDs, id)
-		if id == userID {
-			isAdmin = true
-		}
-	}
-
-	adminCache.Set(chatID, adminIDs, 1*time.Hour)
-	return isAdmin
+	return slices.Contains(adminIDs, userID)
 }

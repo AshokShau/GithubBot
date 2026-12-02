@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -534,6 +535,10 @@ func (h *CommandHandler) Reload(c *gotdbot.Client, m *gotdbot.Message) error {
 		_, _ = m.ReplyText(c, "Could not verify Telegram administrator permissions. Check the bot’s access and try again.", nil)
 		return nil
 	}
+	if member == nil || member.Status == nil {
+		_, _ = m.ReplyText(c, "Could not verify Telegram administrator permissions. Check the bot’s access and try again.", nil)
+		return nil
+	}
 
 	status := member.Status.GetType()
 	isAdmin := status == "chatMemberStatusAdministrator" || status == "chatMemberStatusCreator"
@@ -543,10 +548,21 @@ func (h *CommandHandler) Reload(c *gotdbot.Client, m *gotdbot.Message) error {
 		return nil
 	}
 
-	h.AdminCache.Delete(m.ChatId)
+	adminIDs, err := h.AdminCache.Refresh(m.ChatId, utils.AdminCacheTTL, func() ([]int64, error) {
+		return utils.LoadChatAdministratorIDs(c, m.ChatId)
+	})
+	if err != nil {
+		c.Logger.Warnf("Refresh Telegram administrators: %s", utils.ErrorDetails(err))
+		_, _ = m.ReplyText(c, "Could not refresh Telegram administrator permissions. Try again later.", nil)
+		return nil
+	}
+	if !slices.Contains(adminIDs, m.SenderID()) {
+		_, _ = m.ReplyText(c, "Telegram administrator access is required. Ask an administrator to run /reload.", nil)
+		return nil
+	}
 	expiry := time.Now().Add(10 * time.Minute)
 	h.ReloadRateLimit.Set(m.ChatId, expiry, 10*time.Minute)
-	_, err = m.ReplyText(c, "Administrator permissions will be refreshed on the next check.", nil)
+	_, err = m.ReplyText(c, "Administrator permissions refreshed.", nil)
 	return err
 }
 

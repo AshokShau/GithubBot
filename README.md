@@ -131,7 +131,8 @@ OWNER_ID=123456789
     *   Or send `/addrepo` without arguments to select interactively from your accessible GitHub repositories.
 4.  **Manage Notifications**:
     *   Send `/settings` (or alias `/config`) to view linked repositories and toggle event notifications using inline menus.
-    *   If Telegram reports `USER_IS_BLOCKED`, the bot pauses sends to that chat for 15 minutes and tries again on the next event. Events received during the pause are not replayed automatically.
+    *   If Telegram reports `USER_IS_BLOCKED`, the bot pauses sends to that chat for 15 minutes. A membership update or new private message clears the pause when access returns. Removing the bot from a group pauses delivery for up to an hour unless it is re-added sooner. Events received during a pause are not replayed automatically.
+    *   Administrator lists are cached for 30 minutes and updated when membership changes arrive. An administrator can use `/reload` to fetch the list again.
 5.  **Interact via Telegram**:
     *   **Reply to Notifications**: Simply reply to any issue or PR notification message to post a comment on GitHub.
     *   **Execute Quick Actions**: Reply with commands like `/close`, `/reopen`, `/approve`, or `/merge` to update GitHub state immediately.

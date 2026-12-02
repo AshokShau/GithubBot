@@ -154,8 +154,13 @@ func main() {
 	registerCommand("privacy", cmdHandler.Privacy)
 	registerCommand("help", cmdHandler.Help)
 
+	webhookServer := github.NewWebhookServer(cfg, database, bot, clientFactory, contextCache, actionCache, adminCache)
+	bot.OnUpdateChatMember(webhookServer.HandleChatMember, nil)
 	replyHandler := commands.NewReplyHandler(database, clientFactory, cfg.EncryptionKey, contextCache)
 	bot.OnUpdateNewMessage(func(c *gotdbot.Client, u *gotdbot.UpdateNewMessage) error {
+		if u.Message != nil && u.Message.IsPrivate() && u.Message.SenderID() == u.Message.ChatId {
+			webhookServer.ClearBlockedChat(u.Message.ChatId)
+		}
 		if u.Message != nil && u.Message.IsPrivate() && u.Message.IsCommand() {
 			parts := strings.Fields(u.Message.GetText())
 			if len(parts) > 0 {
@@ -209,8 +214,7 @@ func main() {
 		_, _ = writer.Write([]byte(html))
 	})
 
-	webhookHandler := github.NewWebhookServer(cfg, database, bot, clientFactory, contextCache, actionCache, adminCache).Handler
-	http.HandleFunc("/webhook/", webhookHandler)
+	http.HandleFunc("/webhook/", webhookServer.Handler)
 	http.HandleFunc("/oauth/callback", func(w http.ResponseWriter, r *http.Request) {
 		code := r.URL.Query().Get("code")
 		state := r.URL.Query().Get("state")
