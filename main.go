@@ -283,7 +283,14 @@ func main() {
 	})
 
 	bot.Logger.Infof("Server listening on port %s", cfg.Port)
-	if err = http.ListenAndServe(":"+cfg.Port, nil); err != nil {
+	server := &http.Server{
+		Addr:              ":" + cfg.Port,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	if err = server.ListenAndServe(); err != nil {
 		appLogger.Errorf("Server failed. Check the server configuration: %s", utils.ErrorDetails(err))
 		os.Exit(1)
 	}

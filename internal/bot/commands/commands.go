@@ -968,7 +968,7 @@ func (h *CommandHandler) Watch(c *gotdbot.Client, m *gotdbot.Message) error {
 		return nil
 	}
 
-	sub := &github.Subscription{Subscribed: new(true)}
+	sub := github.SetRepositorySubscriptionRequest{Subscribed: new(true)}
 	_, _, err = client.Activity.SetRepositorySubscription(context.Background(), owner, repo, sub)
 	if err != nil {
 		if h.handleAuthError(c, m, err) {
@@ -1021,7 +1021,7 @@ func (h *CommandHandler) Fork(c *gotdbot.Client, m *gotdbot.Message) error {
 		return nil
 	}
 
-	forked, _, err := client.Repositories.CreateFork(context.Background(), owner, repo, nil)
+	forked, _, err := client.Repositories.CreateFork(context.Background(), owner, repo, github.CreateForkRequest{})
 	if err != nil {
 		if h.handleAuthError(c, m, err) {
 			return nil
@@ -1722,7 +1722,7 @@ func (h *CommandHandler) Lock(c *gotdbot.Client, m *gotdbot.Message) error {
 		return nil
 	}
 
-	_, err = client.Issues.Lock(context.Background(), owner, repo, num, nil)
+	_, err = client.Issues.Lock(context.Background(), owner, repo, num, github.LockIssueRequest{})
 	if err != nil {
 		if h.handleAuthError(c, m, err) {
 			return nil

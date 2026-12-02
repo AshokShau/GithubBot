@@ -336,7 +336,7 @@ func renderGitHubMarkdown(source, repositoryURL string, remaining int, images ma
 				end++
 			}
 			if end < len(source) && source[end] != ' ' && source[end] != '\t' && source[end] != '\n' && source[end] != '\r' {
-				out.WriteByte('\\')
+				out.appendByte('\\')
 			}
 		}
 		_, size := utf8.DecodeRuneInString(source[i:])
@@ -391,7 +391,7 @@ func (w *markdownWriter) WriteString(text string) {
 	}
 }
 
-func (w *markdownWriter) WriteByte(b byte) {
+func (w *markdownWriter) appendByte(b byte) {
 	w.WriteString(string(b))
 }
 
