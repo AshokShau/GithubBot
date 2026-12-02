@@ -27,6 +27,7 @@ import (
 type WebhookServer struct {
 	deliveryMu      sync.Mutex
 	deliveries      map[string]deliveryEntry
+	blockedChats    sync.Map
 	lastUnsupported time.Time
 	lastMalformed   time.Time
 	Config          *config.Config
@@ -189,6 +190,15 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if s.chatBlocked(chatID) {
+		if err := s.updateRepositoryLink(r.Context(), event, chatID, hookID); err != nil {
+			http.Error(w, "Could not update repository link.", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("X-Webhook-Result", "blocked")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	key := fmt.Sprintf("%d:%d:%d:%s", chatID, topicID, hookID, deliveryID)
 	if deliveryID != "" {
 		state := s.beginDelivery(key)
@@ -214,6 +224,13 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 		s.finishDelivery(key, err == nil)
 	}
 	if err != nil {
+		if userBlocked(err) {
+			s.blockedChats.Store(chatID, time.Now().Add(15*time.Minute))
+			deliveryLogger.Warn("Telegram chat blocked the bot; notifications paused for 15 minutes")
+			w.Header().Set("X-Webhook-Result", "blocked")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		deliveryLogger.Warnf("Webhook processing failed: %s", utils.ErrorDetails(err))
 		w.Header().Set("X-Webhook-Result", "failed")
 		http.Error(w, "Webhook processing failed. Redeliver this event after resolving the delivery problem.", http.StatusBadGateway)
@@ -222,6 +239,24 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 	deliveryLogger.Info("Webhook notification sent", "result", "sent", "message_id", sentMsg.Id, "telegram_chat_id", sentMsg.ChatId)
 	w.Header().Set("X-Webhook-Result", "sent")
 	_, _ = fmt.Fprintf(w, "Notification sent to Telegram chat %d, topic %d (message %d).\n", sentMsg.ChatId, topicID, sentMsg.Id)
+}
+
+func (s *WebhookServer) chatBlocked(chatID int64) bool {
+	value, ok := s.blockedChats.Load(chatID)
+	if !ok {
+		return false
+	}
+	until := value.(time.Time)
+	if time.Now().Before(until) {
+		return true
+	}
+	s.blockedChats.CompareAndDelete(chatID, value)
+	return false
+}
+
+func userBlocked(err error) bool {
+	telegramError, ok := errors.AsType[*gotdbot.Error](err)
+	return ok && telegramError.Code == http.StatusBadRequest && strings.Contains(telegramError.Message, "USER_IS_BLOCKED")
 }
 
 func linkedWebhook(links []models.RepoLink, hookID int64, repoName string, repositoryEvent bool) bool {
@@ -312,14 +347,8 @@ func (s *WebhookServer) logMalformed(stage string, err error) {
 }
 
 func (s *WebhookServer) processEvent(event any, eventType string, payloadBytes []byte, chatID int64, topicID int32, hookID int64) (*gotdbot.Message, error) {
-	if repositoryEvent, ok := event.(*github.RepositoryEvent); ok && repositoryEvent.GetAction() == "renamed" && hookID != 0 && s.DB != nil {
-		newName := repositoryEvent.GetRepo().GetFullName()
-		if newName != "" {
-			if err := s.DB.UpdateRepoLinkName(context.Background(), chatID, hookID, newName); err != nil {
-				return nil, err
-			}
-			s.Bot.Logger.Infof("repository_link_renamed chat_id=%d", chatID)
-		}
+	if err := s.updateRepositoryLink(context.Background(), event, chatID, hookID); err != nil {
+		return nil, err
 	}
 	msg, markup := formatEvent(eventType, payloadBytes)
 
@@ -358,6 +387,22 @@ func (s *WebhookServer) processEvent(event any, eventType string, payloadBytes [
 		}
 	}
 	return sentMsg, nil
+}
+
+func (s *WebhookServer) updateRepositoryLink(ctx context.Context, event any, chatID, hookID int64) error {
+	repositoryEvent, ok := event.(*github.RepositoryEvent)
+	if !ok || repositoryEvent.GetAction() != "renamed" || hookID == 0 || s.DB == nil {
+		return nil
+	}
+	newName := repositoryEvent.GetRepo().GetFullName()
+	if newName == "" {
+		return nil
+	}
+	if err := s.DB.UpdateRepoLinkName(ctx, chatID, hookID, newName); err != nil {
+		return err
+	}
+	s.Bot.Logger.Infof("repository_link_renamed chat_id=%d", chatID)
+	return nil
 }
 
 func imageLinkFallback(message *gotdbot.InputRichMessage, err error) *gotdbot.InputRichMessage {
