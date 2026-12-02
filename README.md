@@ -27,7 +27,7 @@ A robust Telegram bot that integrates with GitHub to send real-time event notifi
 *   **Code**: Push events & Commits
 *   **Issues**: Open, close, reopen, label, comment, assign, lock, pin, etc.
 *   **Pull Requests**: Open, close, review, approve, request changes, merge, draft status, check runs, etc.
-*   **GitHub Actions**: Workflow runs, workflow jobs
+*   **GitHub Actions**: Completed workflow runs. Job and GitHub Actions check updates stay out of the chat; failed independent check suites still notify.
 *   **Releases & Discussions**: Release updates without duplicate publication alerts, discussion posts & answered comments
 *   **Wikis**: Gollum events
 *   **Settings**: Repository updates

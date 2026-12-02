@@ -46,3 +46,35 @@ func redundantReleaseAction(event *github.ReleaseEvent) bool {
 		return false
 	}
 }
+
+func notificationFilterReason(event any) string {
+	switch e := event.(type) {
+	case *github.WorkflowRunEvent:
+		if e.GetAction() != "completed" || e.GetWorkflowRun().GetConclusion() == "" {
+			return "workflow_in_progress"
+		}
+	case *github.WorkflowJobEvent:
+		return "workflow_job"
+	case *github.CheckRunEvent:
+		return "check_run"
+	case *github.CheckSuiteEvent:
+		suite := e.GetCheckSuite()
+		app := suite.GetApp()
+		if app.GetSlug() == "" && app.GetName() == "" {
+			return "check_suite_without_app"
+		}
+		if app.GetSlug() == "github-actions" || strings.EqualFold(app.GetName(), "GitHub Actions") {
+			return "github_actions_check_suite"
+		}
+		if e.GetAction() != "completed" {
+			return "check_suite_in_progress"
+		}
+		switch suite.GetConclusion() {
+		case "failure", "timed_out", "action_required":
+			return ""
+		default:
+			return "check_suite_not_actionable"
+		}
+	}
+	return ""
+}

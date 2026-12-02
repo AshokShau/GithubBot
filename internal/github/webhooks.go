@@ -183,6 +183,12 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintln(w, "Release action skipped: publication notifications use the published action.")
 		return
 	}
+	if reason := notificationFilterReason(event); reason != "" {
+		deliveryLogger.Info("Webhook skipped", "reason", reason, "result", "filtered")
+		w.Header().Set("X-Webhook-Result", "filtered")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	key := fmt.Sprintf("%d:%d:%d:%s", chatID, topicID, hookID, deliveryID)
 	if deliveryID != "" {
 		state := s.beginDelivery(key)
