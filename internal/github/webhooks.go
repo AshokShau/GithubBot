@@ -216,10 +216,32 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	starKey := starCooldownKey(event, chatID, int32(topicID))
+	if starKey != "" {
+		switch s.beginStar(starKey) {
+		case deliveryDone:
+			if deliveryID != "" {
+				s.finishDelivery(key, true)
+			}
+			w.Header().Set("X-Webhook-Result", "suppressed")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case deliveryBusy:
+			if deliveryID != "" {
+				s.finishDelivery(key, false)
+			}
+			w.Header().Set("X-Webhook-Result", "busy")
+			http.Error(w, "Star notification is already processing. Retry later.", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	deliveryLogger.Info("Webhook processing started")
 	sentMsg, err := s.processEvent(event, eventType, payloadBytes, chatID, int32(topicID), hookID)
 	if err == nil && sentMsg == nil {
 		err = errors.New("webhook processing completed without a sent message")
+	}
+	if starKey != "" {
+		s.finishStar(starKey, err == nil)
 	}
 	if deliveryID != "" {
 		s.finishDelivery(key, err == nil)
@@ -240,6 +262,14 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 	deliveryLogger.Info("Webhook notification sent", "result", "sent", "message_id", sentMsg.Id, "telegram_chat_id", sentMsg.ChatId)
 	w.Header().Set("X-Webhook-Result", "sent")
 	_, _ = fmt.Fprintf(w, "Notification sent to Telegram chat %d, topic %d (message %d).\n", sentMsg.ChatId, topicID, sentMsg.Id)
+}
+
+func starCooldownKey(event any, chatID int64, topicID int32) string {
+	star, ok := event.(*github.StarEvent)
+	if !ok || (star.GetAction() != "created" && star.GetAction() != "deleted") || star.GetRepo().GetID() == 0 || star.GetSender().GetID() == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d:%d:%d", chatID, topicID, star.GetRepo().GetID(), star.GetSender().GetID())
 }
 
 func (s *WebhookServer) chatBlocked(chatID int64) bool {
@@ -342,6 +372,14 @@ type deliveryEntry struct {
 }
 
 func (s *WebhookServer) beginDelivery(key string) int {
+	return s.beginEntry(key, 24*time.Hour)
+}
+
+func (s *WebhookServer) beginStar(key string) int {
+	return s.beginEntry("star:"+key, 10*time.Minute)
+}
+
+func (s *WebhookServer) beginEntry(key string, ttl time.Duration) int {
 	s.deliveryMu.Lock()
 	defer s.deliveryMu.Unlock()
 	if s.deliveries == nil {
@@ -371,17 +409,25 @@ func (s *WebhookServer) beginDelivery(key string) int {
 	if len(s.deliveries) >= 10000 {
 		return deliveryBusy
 	}
-	s.deliveries[key] = deliveryEntry{expires: now.Add(24 * time.Hour)}
+	s.deliveries[key] = deliveryEntry{expires: now.Add(ttl)}
 	return deliveryNew
 }
 func (s *WebhookServer) finishDelivery(key string, success bool) {
+	s.finishEntry(key, success, 24*time.Hour)
+}
+
+func (s *WebhookServer) finishStar(key string, success bool) {
+	s.finishEntry("star:"+key, success, 10*time.Minute)
+}
+
+func (s *WebhookServer) finishEntry(key string, success bool, ttl time.Duration) {
 	s.deliveryMu.Lock()
 	defer s.deliveryMu.Unlock()
 	if !success {
 		delete(s.deliveries, key)
 		return
 	}
-	s.deliveries[key] = deliveryEntry{done: true, expires: time.Now().Add(24 * time.Hour)}
+	s.deliveries[key] = deliveryEntry{done: true, expires: time.Now().Add(ttl)}
 }
 func (s *WebhookServer) logUnsupported(name string) {
 	s.deliveryMu.Lock()
