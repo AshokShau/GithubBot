@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	gh "github.com/google/go-github/v92/github"
+	gh "github.com/google/go-github/v93/github"
 
 	"github-webhook/internal/github"
 	"github-webhook/internal/models"

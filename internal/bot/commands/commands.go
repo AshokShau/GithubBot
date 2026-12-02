@@ -22,7 +22,7 @@ import (
 	"github-webhook/internal/utils"
 
 	"github.com/AshokShau/gotdbot"
-	"github.com/google/go-github/v92/github"
+	"github.com/google/go-github/v93/github"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
