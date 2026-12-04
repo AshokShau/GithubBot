@@ -127,7 +127,6 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected a JSON webhook object.", http.StatusBadRequest)
 		return
 	}
-	hookID, hookErr := strconv.ParseInt(r.Header.Get("X-GitHub-Hook-ID"), 10, 64)
 	eventType := github.WebHookType(r)
 	if eventType == "" {
 		http.Error(w, "Missing webhook event type.", http.StatusBadRequest)
@@ -140,26 +139,6 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 	}
 	var action string
 	_ = json.Unmarshal(raw["action"], &action)
-	// GitHub sends ping before the newly created hook is saved as a chat link.
-	if s.DB != nil && eventType != "ping" {
-		if hookErr != nil || hookID <= 0 {
-			http.Error(w, "Unknown webhook.", http.StatusForbidden)
-			return
-		}
-		links, dbErr := s.DB.GetChatLinks(r.Context(), chatID)
-		if dbErr != nil {
-			http.Error(w, "Could not verify webhook destination.", http.StatusServiceUnavailable)
-			return
-		}
-		var repository struct {
-			FullName string `json:"full_name"`
-		}
-		_ = json.Unmarshal(raw["repository"], &repository)
-		if !linkedWebhook(links, hookID, repository.FullName, eventType == "repository" && action == "renamed") {
-			http.Error(w, "Webhook does not belong to this destination.", http.StatusForbidden)
-			return
-		}
-	}
 	event, err := github.ParseWebHook(eventType, payloadBytes)
 	if err != nil {
 		s.logMalformed("Parse webhook "+eventType, err)
@@ -177,6 +156,7 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	hookID, _ := strconv.ParseInt(r.Header.Get("X-GitHub-Hook-ID"), 10, 64)
 	deliveryID := r.Header.Get("X-GitHub-Delivery")
 	deliveryLogger := s.Bot.Logger.With("event", eventType, "chat_id", chatID, "topic_id", topicID, "hook_id", hookID, "delivery_id", fmt.Sprintf("%q", utils.Clip(deliveryID, 100)))
 	if release, ok := event.(*github.ReleaseEvent); ok && redundantReleaseAction(release) {
@@ -349,15 +329,6 @@ func (s *WebhookServer) HandleChatMember(c *gotdbot.Client, update *gotdbot.Upda
 func userBlocked(err error) bool {
 	telegramError, ok := errors.AsType[*gotdbot.Error](err)
 	return ok && telegramError.Code == http.StatusBadRequest && strings.Contains(telegramError.Message, "USER_IS_BLOCKED")
-}
-
-func linkedWebhook(links []models.RepoLink, hookID int64, repoName string, repositoryEvent bool) bool {
-	for _, link := range links {
-		if link.WebhookID == hookID && (repoName == "" || repositoryEvent || strings.EqualFold(link.RepoFullName, repoName)) {
-			return true
-		}
-	}
-	return false
 }
 
 const (
