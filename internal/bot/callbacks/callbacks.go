@@ -162,6 +162,9 @@ func (h *CallbackHandler) HandleSettings(c *gotdbot.Client, u *gotdbot.UpdateNew
 			if !ok {
 				evt = shortEvt
 			}
+			if github.IsWebhookMaintenanceEvent(evt) {
+				return u.Answer(c, "Webhook and repository events are required to keep links up to date.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+			}
 
 			user, uErr := h.DB.GetUserByTelegramID(context.Background(), u.SenderUserId)
 			if uErr != nil || user == nil || user.EncryptedOAuthToken == "" {
@@ -227,7 +230,7 @@ func (h *CallbackHandler) HandleSettings(c *gotdbot.Client, u *gotdbot.UpdateNew
 				newEvents = append(newEvents, evt)
 			}
 
-			hook.Events = newEvents
+			hook.Events = github.WithWebhookMaintenanceEvents(newEvents)
 			if hook.Config == nil {
 				hook.Config = &gh.HookConfig{}
 			}
@@ -316,7 +319,7 @@ func (h *CallbackHandler) handlePresets(c *gotdbot.Client, u *gotdbot.UpdateNewC
 
 	var newEvents []string
 	if mode == "push" {
-		newEvents = []string{"push"}
+		newEvents = github.WithWebhookMaintenanceEvents([]string{"push"})
 	} else if mode == "all" {
 		newEvents = []string{"*"}
 	} else {
@@ -340,7 +343,7 @@ func (h *CallbackHandler) handlePresets(c *gotdbot.Client, u *gotdbot.UpdateNewC
 
 	responseText := "<h3>Notifications updated</h3><p>" + utils.Code(l.RepoFullName) + "</p><p>All GitHub events. Unsupported events are skipped.</p>"
 	if mode == "push" {
-		responseText = "<h3>Notifications updated</h3><p>" + utils.Code(l.RepoFullName) + "</p><p>Push events only.</p>"
+		responseText = "<h3>Notifications updated</h3><p>" + utils.Code(l.RepoFullName) + "</p><p>Push events, plus webhook and repository events to keep the link up to date.</p>"
 	}
 
 	key := l.RepoFullName

@@ -137,6 +137,16 @@ func (d *DB) RemoveRepoLink(ctx context.Context, chatID int64, repoFullName stri
 	return err
 }
 
+func (d *DB) RemoveRepoLinkByWebhookID(ctx context.Context, chatID, webhookID int64) error {
+	filter := bson.M{"_id": chatID, "links.webhook_id": webhookID}
+	update := bson.M{"$pull": bson.M{"links": bson.M{"webhook_id": webhookID}}}
+	_, err := d.Chats.UpdateOne(ctx, filter, update)
+	if err == nil {
+		d.ChatReposCache.Delete(chatID)
+	}
+	return err
+}
+
 // GetChatLinks returns all repository links for a chat
 func (d *DB) GetChatLinks(ctx context.Context, chatID int64) ([]models.RepoLink, error) {
 	if cached, ok := d.ChatReposCache.Get(chatID); ok {

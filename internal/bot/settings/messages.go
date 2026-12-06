@@ -265,8 +265,12 @@ func EventsPage(repo string, hookID int64, enabled map[string]bool, page int) st
 		if enabled[event.Name] {
 			status, style = "On", ` style="success"`
 		}
-		fmt.Fprintf(&b, `<tg-button type="callback_data"%s data="%s">%s %s</tg-button>`, style,
-			html.EscapeString(fmt.Sprintf("c:te:%s:%s:%d", key, event.Short, page)), status, html.EscapeString(event.Label))
+		if github.IsWebhookMaintenanceEvent(event.Name) {
+			fmt.Fprintf(&b, `<tg-button type="disabled">On %s</tg-button>`, html.EscapeString(event.Label))
+		} else {
+			fmt.Fprintf(&b, `<tg-button type="callback_data"%s data="%s">%s %s</tg-button>`, style,
+				html.EscapeString(fmt.Sprintf("c:te:%s:%s:%d", key, event.Short, page)), status, html.EscapeString(event.Label))
+		}
 		if i%2 == 1 || start+i == len(github.SupportedEvents)-1 {
 			b.WriteString("</tg-button-row>")
 		}
@@ -284,6 +288,6 @@ func EventsPage(repo string, hookID int64, enabled map[string]bool, page int) st
 	}
 	fmt.Fprintf(&b, `</tg-button-row><tg-button-row align="left"><tg-button type="callback_data" data="%s">Back</tg-button>`, html.EscapeString("c:r:"+key))
 	fmt.Fprintf(&b, `<tg-button type="url" url="https://github.com/%s/settings/hooks/%d">GitHub settings</tg-button></tg-button-row>`, html.EscapeString(repo), hookID)
-	b.WriteString("<footer>Changing a selection replaces an all-events subscription with individual events.</footer>")
+	b.WriteString("<footer>Webhook and repository events stay enabled to track deleted hooks and renamed repositories. Changing a selection replaces an all-events subscription with individual events.</footer>")
 	return b.String()
 }

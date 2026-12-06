@@ -1,5 +1,7 @@
 package github
 
+import "slices"
+
 type Event struct {
 	Name  string
 	Label string
@@ -17,4 +19,23 @@ var SupportedEvents = []Event{
 	{Name: "member", Label: "Collaboration invites", Short: "m"},
 	{Name: "fork", Label: "Forks", Short: "f"},
 	{Name: "star", Label: "Stars", Short: "s"},
+}
+
+var WebhookMaintenanceEvents = []string{"meta", "repository"}
+
+func IsWebhookMaintenanceEvent(event string) bool {
+	return slices.Contains(WebhookMaintenanceEvents, event)
+}
+
+func WithWebhookMaintenanceEvents(events []string) []string {
+	if slices.Contains(events, "*") {
+		return events
+	}
+	result := slices.Clone(events)
+	for _, event := range WebhookMaintenanceEvents {
+		if !slices.Contains(result, event) {
+			result = append(result, event)
+		}
+	}
+	return result
 }

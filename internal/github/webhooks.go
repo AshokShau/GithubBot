@@ -159,6 +159,7 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 	hookID, _ := strconv.ParseInt(r.Header.Get("X-GitHub-Hook-ID"), 10, 64)
 	deliveryID := r.Header.Get("X-GitHub-Delivery")
 	deliveryLogger := s.Bot.Logger.With("event", eventType, "chat_id", chatID, "topic_id", topicID, "hook_id", hookID, "delivery_id", fmt.Sprintf("%q", utils.Clip(deliveryID, 100)))
+	s.handleLinkMaintenance(r.Context(), event, chatID, hookID)
 	if release, ok := event.(*github.ReleaseEvent); ok && redundantReleaseAction(release) {
 		deliveryLogger.Info("Webhook skipped: release publication is notified by the published action", "action", action, "result", "filtered")
 		w.Header().Set("X-Webhook-Result", "filtered")
@@ -166,16 +167,12 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if reason := notificationFilterReason(event); reason != "" {
-		deliveryLogger.Info("Webhook skipped", "reason", reason, "result", "filtered")
+		deliveryLogger.Debug("Webhook skipped", "reason", reason, "result", "filtered")
 		w.Header().Set("X-Webhook-Result", "filtered")
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if s.chatBlocked(chatID) {
-		if err := s.updateRepositoryLink(r.Context(), event, chatID, hookID); err != nil {
-			http.Error(w, "Could not update repository link.", http.StatusServiceUnavailable)
-			return
-		}
 		w.Header().Set("X-Webhook-Result", "blocked")
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -216,7 +213,7 @@ func (s *WebhookServer) Handler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	deliveryLogger.Info("Webhook processing started")
-	sentMsg, err := s.processEvent(event, eventType, payloadBytes, chatID, int32(topicID), hookID)
+	sentMsg, err := s.processEvent(event, eventType, payloadBytes, chatID, int32(topicID))
 	if err == nil && sentMsg == nil {
 		err = errors.New("webhook processing completed without a sent message")
 	}
@@ -425,10 +422,7 @@ func (s *WebhookServer) logMalformed(stage string, err error) {
 	s.Bot.Logger.Warnf("%s", stage)
 }
 
-func (s *WebhookServer) processEvent(event any, eventType string, payloadBytes []byte, chatID int64, topicID int32, hookID int64) (*gotdbot.Message, error) {
-	if err := s.updateRepositoryLink(context.Background(), event, chatID, hookID); err != nil {
-		return nil, err
-	}
+func (s *WebhookServer) processEvent(event any, eventType string, payloadBytes []byte, chatID int64, topicID int32) (*gotdbot.Message, error) {
 	msg, markup := formatEvent(eventType, payloadBytes)
 
 	if msg == nil {
@@ -468,20 +462,42 @@ func (s *WebhookServer) processEvent(event any, eventType string, payloadBytes [
 	return sentMsg, nil
 }
 
-func (s *WebhookServer) updateRepositoryLink(ctx context.Context, event any, chatID, hookID int64) error {
-	repositoryEvent, ok := event.(*github.RepositoryEvent)
-	if !ok || repositoryEvent.GetAction() != "renamed" || hookID == 0 || s.DB == nil {
-		return nil
+func (s *WebhookServer) handleLinkMaintenance(ctx context.Context, event any, chatID, hookID int64) {
+	if s.DB == nil {
+		return
 	}
-	newName := repositoryEvent.GetRepo().GetFullName()
-	if newName == "" {
-		return nil
+	switch e := event.(type) {
+	case *github.MetaEvent:
+		if e.GetAction() != "deleted" {
+			return
+		}
+		deletedHookID := e.GetHookID()
+		if deletedHookID == 0 {
+			deletedHookID = hookID
+		}
+		if deletedHookID == 0 {
+			s.Bot.Logger.Warnf("repository_link_removal_failed chat_id=%d: deleted webhook ID is missing", chatID)
+			return
+		}
+		if err := s.DB.RemoveRepoLinkByWebhookID(ctx, chatID, deletedHookID); err != nil {
+			s.Bot.Logger.Warnf("repository_link_removal_failed chat_id=%d hook_id=%d: %s", chatID, deletedHookID, utils.ErrorDetails(err))
+			return
+		}
+		s.Bot.Logger.Infof("repository_link_removed chat_id=%d hook_id=%d", chatID, deletedHookID)
+	case *github.RepositoryEvent:
+		if e.GetAction() != "renamed" || hookID == 0 {
+			return
+		}
+		newName := e.GetRepo().GetFullName()
+		if newName == "" {
+			return
+		}
+		if err := s.DB.UpdateRepoLinkName(ctx, chatID, hookID, newName); err != nil {
+			s.Bot.Logger.Warnf("repository_link_rename_failed chat_id=%d hook_id=%d: %s", chatID, hookID, utils.ErrorDetails(err))
+			return
+		}
+		s.Bot.Logger.Infof("repository_link_renamed chat_id=%d hook_id=%d", chatID, hookID)
 	}
-	if err := s.DB.UpdateRepoLinkName(ctx, chatID, hookID, newName); err != nil {
-		return err
-	}
-	s.Bot.Logger.Infof("repository_link_renamed chat_id=%d", chatID)
-	return nil
 }
 
 func imageLinkFallback(message *gotdbot.InputRichMessage, err error) *gotdbot.InputRichMessage {
