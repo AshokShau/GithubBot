@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github-webhook/internal/cache"
@@ -173,7 +174,7 @@ func (d *DB) GetRepoLink(ctx context.Context, chatID int64, repoFullName string)
 	}
 
 	for _, link := range links {
-		if link.RepoFullName == repoFullName {
+		if strings.EqualFold(link.RepoFullName, repoFullName) {
 			return &link, nil
 		}
 	}

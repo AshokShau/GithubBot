@@ -485,18 +485,35 @@ func (s *WebhookServer) handleLinkMaintenance(ctx context.Context, event any, ch
 		}
 		s.Bot.Logger.Infof("repository_link_removed chat_id=%d hook_id=%d", chatID, deletedHookID)
 	case *github.RepositoryEvent:
-		if e.GetAction() != "renamed" || hookID == 0 {
-			return
+		switch e.GetAction() {
+		case "renamed", "transferred":
+			if hookID == 0 {
+				return
+			}
+			newName := e.GetRepo().GetFullName()
+			if newName == "" {
+				return
+			}
+			if err := s.DB.UpdateRepoLinkName(ctx, chatID, hookID, newName); err != nil {
+				s.Bot.Logger.Warnf("repository_link_rename_failed chat_id=%d hook_id=%d action=%s: %s", chatID, hookID, e.GetAction(), utils.ErrorDetails(err))
+				return
+			}
+			s.Bot.Logger.Infof("repository_link_updated chat_id=%d hook_id=%d action=%s repo=%s", chatID, hookID, e.GetAction(), newName)
+		case "deleted":
+			var err error
+			if hookID != 0 {
+				err = s.DB.RemoveRepoLinkByWebhookID(ctx, chatID, hookID)
+			} else if fullName := e.GetRepo().GetFullName(); fullName != "" {
+				err = s.DB.RemoveRepoLink(ctx, chatID, fullName)
+			} else {
+				return
+			}
+			if err != nil {
+				s.Bot.Logger.Warnf("repository_link_removal_failed chat_id=%d hook_id=%d: %s", chatID, hookID, utils.ErrorDetails(err))
+				return
+			}
+			s.Bot.Logger.Infof("repository_link_removed chat_id=%d hook_id=%d action=deleted", chatID, hookID)
 		}
-		newName := e.GetRepo().GetFullName()
-		if newName == "" {
-			return
-		}
-		if err := s.DB.UpdateRepoLinkName(ctx, chatID, hookID, newName); err != nil {
-			s.Bot.Logger.Warnf("repository_link_rename_failed chat_id=%d hook_id=%d: %s", chatID, hookID, utils.ErrorDetails(err))
-			return
-		}
-		s.Bot.Logger.Infof("repository_link_renamed chat_id=%d hook_id=%d", chatID, hookID)
 	}
 }
 

@@ -232,12 +232,7 @@ func (h *CallbackHandler) HandleSettings(c *gotdbot.Client, u *gotdbot.UpdateNew
 			hook.Config.Secret = new(h.Config.GitHubWebhookSecret)
 			_, _, editErr := ghClient.Repositories.EditHook(context.Background(), owner, repoName, link.WebhookID, hook)
 			if editErr != nil {
-				if h.handleAuthError(c, u, editErr) {
-					return nil
-				}
-				c.Logger.Warnf("Failed to update GitHub: %s", utils.ErrorDetails(editErr))
-				_ = u.Answer(c, utils.OperationError("Failed to update GitHub", editErr), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
-				return nil
+				return h.handleHookFetchError(c, u, ghClient, owner, repoName, link, "Failed to update GitHub", editErr)
 			}
 
 			return h.showIndividualEvents(c, u, link, page)
@@ -323,12 +318,7 @@ func (h *CallbackHandler) handlePresets(c *gotdbot.Client, u *gotdbot.UpdateNewC
 	hook.Config.Secret = new(h.Config.GitHubWebhookSecret)
 	_, _, editErr := ghClient.Repositories.EditHook(context.Background(), owner, repoName, l.WebhookID, hook)
 	if editErr != nil {
-		if h.handleAuthError(c, u, editErr) {
-			return nil
-		}
-		c.Logger.Warnf("Failed to update GitHub hook: %s", utils.ErrorDetails(editErr))
-		_ = u.Answer(c, utils.OperationError("Failed to update GitHub hook", editErr), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
-		return nil
+		return h.handleHookFetchError(c, u, ghClient, owner, repoName, l, "Failed to update GitHub hook", editErr)
 	}
 
 	responseText := "<h3>Notifications updated</h3><p>" + utils.Code(l.RepoFullName) + "</p><p>All GitHub events. Unsupported events are skipped.</p>"
@@ -629,19 +619,19 @@ func (h *CallbackHandler) handleHookFetchError(c *gotdbot.Client, u *gotdbot.Upd
 			}
 			if rmErr != nil {
 				c.Logger.Warnf("Failed to remove stale repository link chat_id=%d hook_id=%d: %s", u.ChatId, link.WebhookID, utils.ErrorDetails(rmErr))
-				_ = u.Answer(c, operation+".\n\nThis webhook no longer exists on GitHub. Use /delrepo and /addrepo to relink it.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+				_ = u.Answer(c, utils.Clip(operation+".\n\nWebhook not found on GitHub. Use /removerepo and /addrepo to relink.", 200), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
 				return nil
 			}
 			c.Logger.Infof("stale_repository_link_removed chat_id=%d repo=%s hook_id=%d", u.ChatId, link.RepoFullName, link.WebhookID)
-			_ = u.Answer(c, "This webhook no longer exists on GitHub, so the stale link was removed. Use /addrepo to link the repository again.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+			_ = u.Answer(c, utils.Clip("Webhook not found on GitHub. Stale link removed; use /addrepo to relink.", 200), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
 			return nil
 		}
 		c.Logger.Warnf("%s: %s", operation, utils.ErrorDetails(err))
-		_ = u.Answer(c, operation+".\n\nMake sure the webhook exists and your GitHub account has admin access. If it was removed, use /delrepo and /addrepo to relink it.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+		_ = u.Answer(c, utils.Clip(operation+".\n\nCheck that the webhook exists and you have admin access, or use /removerepo and /addrepo.", 200), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
 		return nil
 	}
 	c.Logger.Warnf("%s: %s", operation, utils.ErrorDetails(err))
-	_ = u.Answer(c, utils.OperationError(operation, err), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+	_ = u.Answer(c, utils.Clip(utils.OperationError(operation, err), 200), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
 	return nil
 }
 

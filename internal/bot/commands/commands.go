@@ -337,6 +337,7 @@ func (h *CommandHandler) RemoveRepo(c *gotdbot.Client, m *gotdbot.Message) error
 		return err
 	}
 
+	repoFullName = link.RepoFullName
 	var webhookStatusMsg string
 
 	if link.WebhookID != 0 {
@@ -366,12 +367,14 @@ func (h *CommandHandler) RemoveRepo(c *gotdbot.Client, m *gotdbot.Message) error
 						if err != nil {
 							if h.handleAuthError(c, m, err) {
 								webhookStatusMsg = "\n\n<b>Webhook cleanup needed</b>\nGitHub authentication failed. Webhook not removed."
-							} else {
-								if errResp, ok := errors.AsType[*github.ErrorResponse](err); ok && errResp.Response != nil && errResp.Response.StatusCode == http.StatusNotFound {
-								} else {
-									c.Logger.Warnf("Failed to remove webhook from GitHub: %s", utils.ErrorDetails(err))
-									webhookStatusMsg = "\n\n<b>Webhook cleanup needed</b>\n" + utils.OperationError("Could not remove the GitHub webhook", err)
+							} else if errResp, ok := errors.AsType[*github.ErrorResponse](err); ok && errResp.Response != nil && errResp.Response.StatusCode == http.StatusNotFound {
+								if _, _, listErr := client.Repositories.ListHooks(context.Background(), owner, repo, &github.ListOptions{PerPage: 1}); listErr != nil {
+									c.Logger.Warnf("Could not verify webhook removal on GitHub: %s", utils.ErrorDetails(listErr))
+									webhookStatusMsg = "\n\n<b>Webhook cleanup needed</b>\nCould not confirm whether the webhook was removed from GitHub (you may not have admin access, or the repository was moved/deleted). If it still exists, remove it in repository settings."
 								}
+							} else {
+								c.Logger.Warnf("Failed to remove webhook from GitHub: %s", utils.ErrorDetails(err))
+								webhookStatusMsg = "\n\n<b>Webhook cleanup needed</b>\n" + utils.OperationError("Could not remove the GitHub webhook", err)
 							}
 						}
 					}
