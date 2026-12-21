@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/AshokShau/gotdbot/logger"
@@ -18,6 +19,7 @@ type Config struct {
 	GitHubClientSecret  string
 	Port                string
 	EncryptionKey       string
+	OwnerID             int64
 }
 
 func Load(botLogger *logger.Logger) *Config {
@@ -45,6 +47,16 @@ func Load(botLogger *logger.Logger) *Config {
 		os.Exit(1)
 	}
 
+	var ownerID int64
+	if rawOwnerID := strings.TrimSpace(os.Getenv("OWNER_ID")); rawOwnerID != "" {
+		parsed, err := strconv.ParseInt(rawOwnerID, 10, 64)
+		if err != nil {
+			botLogger.Warnf("Invalid OWNER_ID %q, owner-only commands disabled", rawOwnerID)
+		} else {
+			ownerID = parsed
+		}
+	}
+
 	return &Config{
 		TelegramToken:       os.Getenv("TELEGRAM_TOKEN"),
 		TelegramWebhookURL:  strings.TrimRight(os.Getenv("TELEGRAM_WEBHOOK_URL"), "/"),
@@ -55,6 +67,7 @@ func Load(botLogger *logger.Logger) *Config {
 		GitHubClientSecret:  os.Getenv("GITHUB_CLIENT_SECRET"),
 		Port:                getEnv("PORT", "8080"),
 		EncryptionKey:       os.Getenv("ENCRYPTION_KEY"),
+		OwnerID:             ownerID,
 	}
 }
 

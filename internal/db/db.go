@@ -63,6 +63,88 @@ func (d *DB) createIndexes() error {
 	return nil
 }
 
+type BotStats struct {
+	TotalUsers     int64
+	ConnectedUsers int64
+	TotalChats     int64
+	PrivateChats   int64
+	GroupChats     int64
+	Supergroups    int64
+	Channels       int64
+	OtherChats     int64
+	ActiveChats    int64
+	TotalLinks     int64
+	UniqueRepos    int64
+}
+
+func (d *DB) GetBotStats(ctx context.Context) (*BotStats, error) {
+	stats := &BotStats{}
+
+	totalUsers, err := d.Users.CountDocuments(ctx, bson.M{})
+	if err != nil {
+		return nil, err
+	}
+	stats.TotalUsers = totalUsers
+
+	connectedUsers, err := d.Users.CountDocuments(ctx, bson.M{
+		"encrypted_oauth_token": bson.M{"$exists": true, "$ne": ""},
+	})
+	if err != nil {
+		return nil, err
+	}
+	stats.ConnectedUsers = connectedUsers
+
+	cursor, err := d.Chats.Find(ctx, bson.M{}, options.Find().SetProjection(bson.M{
+		"chat_type":          1,
+		"links.repo_full_name": 1,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	uniqueRepos := make(map[string]struct{})
+	for cursor.Next(ctx) {
+		var chat struct {
+			ChatType string `bson:"chat_type"`
+			Links    []struct {
+				RepoFullName string `bson:"repo_full_name"`
+			} `bson:"links"`
+		}
+		if err := cursor.Decode(&chat); err != nil {
+			return nil, err
+		}
+		stats.TotalChats++
+		switch strings.ToLower(chat.ChatType) {
+		case "chattypeprivate", "private":
+			stats.PrivateChats++
+		case "chattypebasicgroup", "group":
+			stats.GroupChats++
+		case "chattypesupergroup", "supergroup":
+			stats.Supergroups++
+		case "channel", "chattypechannel":
+			stats.Channels++
+		default:
+			stats.OtherChats++
+		}
+		if len(chat.Links) > 0 {
+			stats.ActiveChats++
+			stats.TotalLinks += int64(len(chat.Links))
+			for _, link := range chat.Links {
+				if name := strings.ToLower(strings.TrimSpace(link.RepoFullName)); name != "" {
+					uniqueRepos[name] = struct{}{}
+				}
+			}
+		}
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, err
+	}
+	stats.UniqueRepos = int64(len(uniqueRepos))
+
+	return stats, nil
+}
+
 func (d *DB) GetUserByTelegramID(ctx context.Context, telegramID int64) (*models.User, error) {
 	var user models.User
 	err := d.Users.FindOne(ctx, bson.M{"_id": telegramID}).Decode(&user)

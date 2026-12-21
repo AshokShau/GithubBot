@@ -146,6 +146,7 @@ func main() {
 	registerCommand("done", cmdHandler.Done)
 	registerCommand("read", cmdHandler.Read)
 	registerCommand("stats", cmdHandler.Stats)
+	registerCommand("botstats", cmdHandler.BotStats)
 	registerCommand("activity", cmdHandler.Activity)
 
 	registerCommand("config", cmdHandler.Settings)
