@@ -193,12 +193,7 @@ func (h *CallbackHandler) HandleSettings(c *gotdbot.Client, u *gotdbot.UpdateNew
 
 			hook, _, hErr := ghClient.Repositories.GetHook(context.Background(), owner, repoName, link.WebhookID)
 			if hErr != nil {
-				if h.handleAuthError(c, u, hErr) {
-					return nil
-				}
-				c.Logger.Warnf("Failed to fetch GitHub settings: %s", utils.ErrorDetails(hErr))
-				_ = u.Answer(c, utils.OperationError("Failed to fetch GitHub settings", hErr), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
-				return nil
+				return h.handleHookFetchError(c, u, ghClient, owner, repoName, link, "Failed to fetch GitHub settings", hErr)
 			}
 
 			var currentEvents []string
@@ -309,12 +304,7 @@ func (h *CallbackHandler) handlePresets(c *gotdbot.Client, u *gotdbot.UpdateNewC
 
 	hook, _, hErr := ghClient.Repositories.GetHook(context.Background(), owner, repoName, l.WebhookID)
 	if hErr != nil {
-		if h.handleAuthError(c, u, hErr) {
-			return nil
-		}
-		c.Logger.Warnf("Failed to fetch GitHub hook: %s", utils.ErrorDetails(hErr))
-		_ = u.Answer(c, utils.OperationError("Failed to fetch GitHub hook", hErr), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
-		return nil
+		return h.handleHookFetchError(c, u, ghClient, owner, repoName, l, "Failed to fetch GitHub hook", hErr)
 	}
 
 	var newEvents []string
@@ -382,11 +372,7 @@ func (h *CallbackHandler) showIndividualEvents(c *gotdbot.Client, u *gotdbot.Upd
 
 	hook, _, err := ghClient.Repositories.GetHook(context.Background(), owner, repoName, l.WebhookID)
 	if err != nil {
-		if h.handleAuthError(c, u, err) {
-			return nil
-		}
-		c.Logger.Warnf("Could not fetch webhook settings: %s", utils.ErrorDetails(err))
-		return u.Answer(c, utils.OperationError("Could not fetch webhook settings", err), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+		return h.handleHookFetchError(c, u, ghClient, owner, repoName, l, "Could not fetch webhook settings", err)
 	}
 
 	enabledEvents := make(map[string]bool)
@@ -626,6 +612,36 @@ func (h *CallbackHandler) HandlePRAction(c *gotdbot.Client, u *gotdbot.UpdateNew
 	}
 
 	_ = u.Answer(c, msg, &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+	return nil
+}
+
+func (h *CallbackHandler) handleHookFetchError(c *gotdbot.Client, u *gotdbot.UpdateNewCallbackQuery, ghClient *gh.Client, owner, repoName string, link *models.RepoLink, operation string, err error) error {
+	if h.handleAuthError(c, u, err) {
+		return nil
+	}
+	if errResp, ok := errors.AsType[*gh.ErrorResponse](err); ok && errResp.Response != nil && errResp.Response.StatusCode == http.StatusNotFound {
+		if _, _, listErr := ghClient.Repositories.ListHooks(context.Background(), owner, repoName, &gh.ListOptions{PerPage: 1}); listErr == nil {
+			var rmErr error
+			if link.WebhookID > 0 {
+				rmErr = h.DB.RemoveRepoLinkByWebhookID(context.Background(), u.ChatId, link.WebhookID)
+			} else {
+				rmErr = h.DB.RemoveRepoLink(context.Background(), u.ChatId, link.RepoFullName)
+			}
+			if rmErr != nil {
+				c.Logger.Warnf("Failed to remove stale repository link chat_id=%d hook_id=%d: %s", u.ChatId, link.WebhookID, utils.ErrorDetails(rmErr))
+				_ = u.Answer(c, operation+".\n\nThis webhook no longer exists on GitHub. Use /delrepo and /addrepo to relink it.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+				return nil
+			}
+			c.Logger.Infof("stale_repository_link_removed chat_id=%d repo=%s hook_id=%d", u.ChatId, link.RepoFullName, link.WebhookID)
+			_ = u.Answer(c, "This webhook no longer exists on GitHub, so the stale link was removed. Use /addrepo to link the repository again.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+			return nil
+		}
+		c.Logger.Warnf("%s: %s", operation, utils.ErrorDetails(err))
+		_ = u.Answer(c, operation+".\n\nMake sure the webhook exists and your GitHub account has admin access. If it was removed, use /delrepo and /addrepo to relink it.", &gotdbot.CallbackAnswerOpts{ShowAlert: true})
+		return nil
+	}
+	c.Logger.Warnf("%s: %s", operation, utils.ErrorDetails(err))
+	_ = u.Answer(c, utils.OperationError(operation, err), &gotdbot.CallbackAnswerOpts{ShowAlert: true})
 	return nil
 }
 
