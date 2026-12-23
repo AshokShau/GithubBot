@@ -57,6 +57,8 @@ func notificationFilterReason(event any) string {
 		return "workflow_job"
 	case *github.CheckRunEvent:
 		return "check_run"
+	case *github.WatchEvent:
+		return "watch_duplicates_star"
 	case *github.CheckSuiteEvent:
 		suite := e.GetCheckSuite()
 		app := suite.GetApp()
