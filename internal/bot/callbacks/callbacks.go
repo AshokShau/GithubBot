@@ -19,7 +19,7 @@ import (
 	"github-webhook/internal/utils"
 
 	"github.com/AshokShau/gotdbot"
-	gh "github.com/google/go-github/v93/github"
+	gh "github.com/google/go-github/v94/github"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
@@ -585,7 +585,7 @@ func (h *CallbackHandler) HandlePRAction(c *gotdbot.Client, u *gotdbot.UpdateNew
 
 	switch action {
 	case "approve":
-		_, _, err = ghClient.PullRequests.CreateReview(ctxBg, owner, repo, prNum, &gh.PullRequestReviewRequest{Event: new("APPROVE")})
+		_, _, err = ghClient.PullRequests.CreateReview(ctxBg, owner, repo, prNum, gh.PullRequestReviewRequest{Event: new("APPROVE")})
 		msg = fmt.Sprintf("Approved %s/%s #%d.", owner, repo, prNum)
 	case "close":
 		_, _, err = ghClient.PullRequests.Edit(ctxBg, owner, repo, prNum, &gh.PullRequest{State: new("closed")})

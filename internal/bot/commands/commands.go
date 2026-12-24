@@ -23,7 +23,7 @@ import (
 	"github-webhook/internal/utils"
 
 	"github.com/AshokShau/gotdbot"
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
@@ -650,7 +650,7 @@ func (h *CommandHandler) Approve(c *gotdbot.Client, m *gotdbot.Message) error {
 		return err
 	}
 
-	review := &github.PullRequestReviewRequest{
+	review := github.PullRequestReviewRequest{
 		Event: new("APPROVE"),
 	}
 	_, _, err = client.PullRequests.CreateReview(context.Background(), mContext.Owner, mContext.Repo, mContext.IssueNumber, review)
@@ -1066,8 +1066,8 @@ func (h *CommandHandler) Archive(c *gotdbot.Client, m *gotdbot.Message) error {
 		return nil
 	}
 
-	update := &github.Repository{Archived: new(true)}
-	_, _, err = client.Repositories.Edit(context.Background(), owner, repo, update)
+	update := github.UpdateRepositoryRequest{Archived: new(true)}
+	_, _, err = client.Repositories.Update(context.Background(), owner, repo, update)
 	if err != nil {
 		if h.handleAuthError(c, m, err) {
 			return nil
@@ -1093,8 +1093,8 @@ func (h *CommandHandler) Unarchive(c *gotdbot.Client, m *gotdbot.Message) error 
 		return nil
 	}
 
-	update := &github.Repository{Archived: new(false)}
-	_, _, err = client.Repositories.Edit(context.Background(), owner, repo, update)
+	update := github.UpdateRepositoryRequest{Archived: new(false)}
+	_, _, err = client.Repositories.Update(context.Background(), owner, repo, update)
 	if err != nil {
 		if h.handleAuthError(c, m, err) {
 			return nil
@@ -1311,8 +1311,8 @@ func (h *CommandHandler) Default(c *gotdbot.Client, m *gotdbot.Message) error {
 	}
 	branchName := args[1]
 
-	update := &github.Repository{DefaultBranch: new(branchName)}
-	_, _, err = client.Repositories.Edit(context.Background(), owner, repo, update)
+	update := github.UpdateRepositoryRequest{DefaultBranch: new(branchName)}
+	_, _, err = client.Repositories.Update(context.Background(), owner, repo, update)
 	if err != nil {
 		if h.handleAuthError(c, m, err) {
 			return nil
@@ -1904,7 +1904,7 @@ func (h *CommandHandler) RequestChanges(c *gotdbot.Client, m *gotdbot.Message) e
 		body = "Changes requested via Telegram."
 	}
 
-	review := &github.PullRequestReviewRequest{
+	review := github.PullRequestReviewRequest{
 		Event: new("REQUEST_CHANGES"),
 		Body:  new(body),
 	}
